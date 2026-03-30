@@ -9,6 +9,9 @@ from rest_framework import status, viewsets
 from rest_framework.decorators import action
 from rest_framework.permissions import IsAuthenticated, IsAdminUser
 from rest_framework.response import Response
+from drf_spectacular.utils import extend_schema, OpenApiParameter
+from drf_spectacular.types import OpenApiTypes
+from .models import Permission
 
 from .models import Permission, Role, User
 from .serializers import (
@@ -17,6 +20,7 @@ from .serializers import (
     RoleSerializer,
     UserSerializer,
 )
+
 
 
 class PermissionViewSet(viewsets.ModelViewSet):
@@ -98,7 +102,7 @@ class UserViewSet(viewsets.ModelViewSet):
     # ------------------------------------------------------------------
     # Custom action: Assign roles to a user
     # ------------------------------------------------------------------
-
+    @extend_schema(request=AssignRolesSerializer)
     @action(detail=True, methods=["patch"], url_path="assign_roles")
     def assign_roles(self, request, pk=None):
         """
@@ -128,48 +132,94 @@ class UserViewSet(viewsets.ModelViewSet):
     # ------------------------------------------------------------------
     # Custom action: Check if a user has a given permission
     # ------------------------------------------------------------------
-
     @action(detail=True, methods=["get"], url_path="check_permission")
     def check_permission(self, request, pk=None):
-        """
-        GET /api/users/{id}/check_permission/?codename=invoice:create
-
-        Returns whether the target user holds a permission with the
-        given codename, plus which roles granted it.
-
-        Query param:
-            codename  (required) — permission codename to check
-
-        Response:
-            {
-                "user_id": 3,
-                "email": "alice@example.com",
-                "codename": "invoice:create",
-                "has_permission": true,
-                "matched_roles": ["Accountant", "Manager"]
-            }
-        """
         user = self.get_object()
         codename = request.query_params.get("codename", "").strip()
 
-        if not codename:
+        # ✅ CASE 1: Specific permission check
+        if codename:
+            matched_roles = user.roles.filter(
+                permissions__codename=codename
+            ).values_list("name", flat=True)
+
             return Response(
-                {"detail": "Query parameter 'codename' is required."},
-                status=status.HTTP_400_BAD_REQUEST,
+                {
+                    "user_id": user.id,
+                    "email": user.email,
+                    "codename": codename,
+                    "has_permission": matched_roles.exists(),
+                    "matched_roles": list(matched_roles),
+                },
+                status=status.HTTP_200_OK,
             )
 
-        # Find which of the user's roles grant this permission
-        matched_roles = user.roles.filter(
-            permissions__codename=codename
-        ).values_list("name", flat=True)
+        # ✅ CASE 2: Return ALL permissions of user
+        permissions = Permission.objects.filter(
+            roles__users=user
+        ).distinct()
+
+        result = []
+
+        for perm in permissions:
+            roles = user.roles.filter(
+                permissions=perm
+            ).values_list("name", flat=True)
+
+            result.append({
+                "codename": perm.codename,
+                "has_permission": True,
+                "matched_roles": list(roles)
+            })
 
         return Response(
             {
                 "user_id": user.id,
                 "email": user.email,
-                "codename": codename,
-                "has_permission": matched_roles.exists(),
-                "matched_roles": list(matched_roles),
+                "permissions": result,
             },
             status=status.HTTP_200_OK,
         )
+    # def check_permission(self, request, pk=None):
+    #     """
+    #     GET /api/users/{id}/check_permission/?codename=invoice:create
+
+    #     Returns whether the target user holds a permission with the
+    #     given codename, plus which roles granted it.
+
+    #     Query param:
+    #         codename  (required) — permission codename to check
+
+    #     Response:
+    #         {
+    #             "user_id": 3,
+    #             "email": "alice@example.com",
+    #             "codename": "invoice:create",
+    #             "has_permission": true,
+    #             "matched_roles": ["Accountant", "Manager"]
+    #         }
+    #     """
+    #     user = self.get_object()
+    #     codename = request.query_params.get("codename", "").strip()
+
+    #     if not codename:
+    #         return Response(
+    #             {"detail": "Query parameter 'codename' is required."},
+    #             status=status.HTTP_400_BAD_REQUEST,
+    #         )
+
+    #     # Find which of the user's roles grant this permission
+    #     matched_roles = user.roles.filter(
+    #         permissions__codename=codename
+    #     ).values_list("name", flat=True)
+
+    #     return Response(
+    #         {
+    #             "user_id": user.id,
+    #             "email": user.email,
+    #             "codename": codename,
+    #             "has_permission": matched_roles.exists(),
+    #             "matched_roles": list(matched_roles),
+    #         },
+    #         status=status.HTTP_200_OK,
+    #     )

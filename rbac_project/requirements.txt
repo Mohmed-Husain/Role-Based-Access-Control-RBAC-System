@@ -1,4 +1,20 @@
-Django==5.0.6
+Django==5.1.6
 djangorestframework==3.15.1
+
+# JWT Authentication
 djangorestframework-simplejwt==5.3.1
+
+# PostgreSQL
+psycopg2-binary==2.9.9
+
+# Environment Variables
 python-decouple==3.8
+
+# Database URL parsing
+dj-database-url==2.1.0
+
+# Swagger / OpenAPI
+drf-spectacular==0.27.2
+
+# Utilities
+typing_extensions==4.9.0
